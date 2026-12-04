@@ -385,6 +385,7 @@ jobs:
         env:
           REVIEWERS: ${{ steps.reviewer-selection.outputs.reviewers }}
           PR_REVIEWER_CONFIG_JSON: ${{ vars.PR_REVIEWER_CONFIG_JSON }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
         with:
           script: |
             const parseReviewerConfig = (rawConfig) => {
@@ -457,11 +458,42 @@ jobs:
               return;
             }
 
+            const authorLogin = context.payload.pull_request.user.login;
+            const authorSlackId = reviewerConfig[authorLogin]?.slack;
+            let authorName = authorLogin;
+            if (typeof authorSlackId === 'string' && authorSlackId.trim()) {
+              try {
+                const response = await fetch(
+                  `https://slack.com/api/users.profile.get?user=${encodeURIComponent(authorSlackId.trim())}`,
+                  {
+                    headers: { Authorization: `Bearer ${process.env.SLACK_BOT_TOKEN}` },
+                    signal: AbortSignal.timeout(5000),
+                  },
+                );
+                if (!response.ok) {
+                  throw new Error(`HTTP ${response.status}`);
+                }
+
+                const body = await response.json();
+                if (!body.ok) {
+                  throw new Error(body.error ?? 'unknown_error');
+                }
+
+                const displayName = body.profile?.display_name;
+                if (typeof displayName === 'string' && displayName.trim()) {
+                  authorName = displayName.trim();
+                }
+              } catch (error) {
+                core.warning(`Could not read Slack display name for ${authorLogin}: ${error.message}`);
+              }
+            }
+
             const assignmentSummary = `Assigned to: ${slackMentions.join(' ')}`;
 
             core.setOutput('should_post', 'true');
             core.setOutput('assignment_summary', assignmentSummary);
             core.setOutput('reviewer_mentions', slackMentions.join(' '));
+            core.setOutput('author_name', authorName);
 
       - name: Post Slack notification
         if: ${{ steps.reviewer-selection.outputs.should_notify == 'true' && inputs.notify_slack && steps.slack-recipient.outputs.should_post == 'true' }}
@@ -507,7 +539,7 @@ jobs:
                   "elements": [
                     {
                       "type": "plain_text",
-                      "text": ${{ toJson(format('Requested by {0}', github.event.pull_request.user.login)) }}
+                      "text": ${{ toJson(format('Requested by {0}', steps.slack-recipient.outputs.author_name)) }}
                     }
                   ]
                 }
