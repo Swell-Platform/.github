@@ -384,7 +384,6 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           REVIEWERS: ${{ steps.reviewer-selection.outputs.reviewers }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_REVIEWER_CONFIG_JSON: ${{ vars.PR_REVIEWER_CONFIG_JSON }}
         with:
           script: |
@@ -423,7 +422,6 @@ jobs:
               });
 
             const rawReviewers = process.env.REVIEWERS;
-            const author = process.env.AUTHOR;
 
             let reviewers;
             try {
@@ -459,17 +457,11 @@ jobs:
               return;
             }
 
-            const authorSlackUserId = reviewerConfig?.[author]?.slack;
-            if (!authorSlackUserId) {
-              core.warning(`No Slack user ID configured for PR author \"${author}\". Falling back to GitHub username.`);
-            }
-
             const assignmentSummary = `Assigned to: ${slackMentions.join(' ')}`;
 
             core.setOutput('should_post', 'true');
             core.setOutput('assignment_summary', assignmentSummary);
             core.setOutput('reviewer_mentions', slackMentions.join(' '));
-            core.setOutput('author_reference', authorSlackUserId ? `<@${authorSlackUserId}>` : `\`${author}\``);
 
       - name: Post Slack notification
         if: ${{ steps.reviewer-selection.outputs.should_notify == 'true' && inputs.notify_slack && steps.slack-recipient.outputs.should_post == 'true' }}
@@ -514,8 +506,8 @@ jobs:
                   "type": "context",
                   "elements": [
                     {
-                      "type": "mrkdwn",
-                      "text": ${{ toJson(format('Requested by {0}', steps.slack-recipient.outputs.author_reference)) }}
+                      "type": "plain_text",
+                      "text": ${{ toJson(format('Requested by {0}', github.event.pull_request.user.login)) }}
                     }
                   ]
                 }
